@@ -14,6 +14,13 @@ telemetry - a single encrypted file on your own disk.
 - **Permissions:** vault directory `0700`, vault file `0600`
 - The master password is never stored or logged, only held in memory for
   the duration of a command.
+- **Unlock throttling:** after 2 failed unlock attempts, each further failure
+  imposes an escalating delay (1s, 2s, 4s, ... capped at 300s) before the
+  next attempt is accepted. State is kept in a `vault.json.attempts` file
+  next to the vault and cleared on a successful unlock. This only slows
+  online guessing through `pwv`; it does not protect a copied vault file
+  from offline attacks - that is what Argon2id and a strong master password
+  are for. Deleting the `.attempts` file bypasses it.
 - Clipboard copies (via the optional `pyperclip` extra) auto-clear after 20
   seconds, and only if the clipboard still holds what we put there.
 
@@ -46,6 +53,20 @@ pwv gen --length 32             # standalone password generator
 ```
 
 Vault location can be overridden with `--vault-path` or `PWV_VAULT_PATH`.
+
+## Phone / read-only viewer
+
+`web/pwv-viewer.html` is a single self-contained file (no network access, no
+server) that decrypts the same `vault.json` in the browser. Put it next to
+the vault on a shared drive, open it on the phone, pick the vault file and
+enter the master password. It is read-only, re-locks after 60s idle or when
+the tab is hidden, and hides passwords until you tap Show/Copy.
+
+It needs a browser with WebCrypto and WebAssembly; if your drive app's
+built-in viewer doesn't run it, open it in Chrome/Firefox/Safari instead.
+The Argon2 implementation is [hash-wasm](https://github.com/Daninet/hash-wasm)
+(MIT, vendored in `web/vendor/`). After editing `web/viewer.template.html`,
+regenerate with `python3 tools/build_viewer.py`.
 
 ## Tests
 

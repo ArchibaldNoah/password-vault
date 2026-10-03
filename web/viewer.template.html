@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pwv viewer</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 0 auto; max-width: 36rem; padding: 1rem; }
+  h1 { font-size: 1.2rem; }
+  input, button { font: inherit; padding: .6rem; margin: .25rem 0; width: 100%; box-sizing: border-box; }
+  button { cursor: pointer; }
+  .row { display: flex; gap: .5rem; }
+  .row button { width: auto; flex: 1; }
+  #status { min-height: 1.4em; font-size: .9rem; }
+  .err { color: #c00; }
+  ul { list-style: none; padding: 0; }
+  li > button.name { text-align: left; }
+  .detail { padding: .5rem .75rem; border-left: 3px solid gray; margin: .25rem 0 .75rem; overflow-wrap: anywhere; }
+  .detail div { margin: .25rem 0; }
+  .secret { font-family: ui-monospace, monospace; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>pwv viewer (read-only)</h1>
+
+<section id="unlock">
+  <input id="file" type="file">
+  <input id="pw" type="password" placeholder="Master password" autocomplete="off">
+  <button id="go">Unlock</button>
+</section>
+
+<div id="status" role="status"></div>
+
+<section id="vault" hidden>
+  <div class="row">
+    <input id="q" type="search" placeholder="Search" autocomplete="off">
+    <button id="lock">Lock</button>
+  </div>
+  <ul id="list"></ul>
+</section>
+
+<script>/*__ARGON2__*/</script>
+<script>
+"use strict";
+const IDLE_MS = 60000;
+const $ = (id) => document.getElementById(id);
+let entries = null;
+let idleTimer = null;
+
+function setStatus(msg, isErr) {
+  const s = $("status");
+  s.textContent = msg;
+  s.className = isErr ? "err" : "";
+}
+
+function b64(s) {
+  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+}
+
+async function decryptVault(doc, password) {
+  if (doc.version !== 1) throw new Error("Unsupported vault format version");
+  if (!doc.kdf || doc.kdf.name !== "argon2id") throw new Error("Unsupported KDF");
+  if (doc.cipher !== "aes-256-gcm") throw new Error("Unsupported cipher");
+  const raw = await hashwasm.argon2id({
+    password,
+    salt: b64(doc.salt),
+    parallelism: doc.kdf.parallelism,
+    iterations: doc.kdf.time_cost,
+    memorySize: doc.kdf.memory_cost,
+    hashLength: 32,
+    outputType: "binary",
+  });
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+  let plain;
+  try {
+    plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(doc.nonce) }, key, b64(doc.ciphertext));
+  } catch {
+    throw new Error("Wrong master password or corrupted vault");
+  }
+  return JSON.parse(new TextDecoder().decode(plain)).entries;
+}
+
+function lock() {
+  entries = null;
+  clearTimeout(idleTimer);
+  $("list").replaceChildren();
+  $("q").value = "";
+  $("pw").value = "";
+  $("vault").hidden = true;
+  $("unlock").hidden = false;
+}
+
+function touch() {
+  clearTimeout(idleTimer);
+  if (entries) idleTimer = setTimeout(() => { lock(); setStatus("Locked after 60s idle."); }, IDLE_MS);
+}
+
+function field(label, value, secret) {
+  const d = document.createElement("div");
+  const l = document.createElement("strong");
+  l.textContent = label + ": ";
+  const v = document.createElement("span");
+  v.textContent = secret ? "••••••••" : value;
+  if (secret) v.className = "secret";
+  d.append(l, v);
+  if (secret) {
+    const show = document.createElement("button");
+    show.textContent = "Show";
+    show.onclick = () => {
+      const hidden = show.textContent === "Show";
+      v.textContent = hidden ? value : "••••••••";
+      show.textContent = hidden ? "Hide" : "Show";
+    };
+    const copy = document.createElement("button");
+    copy.textContent = "Copy";
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(value); setStatus("Copied."); }
+      catch { setStatus("Copy blocked by browser; use Show.", true); }
+    };
+    const r = document.createElement("div");
+    r.className = "row";
+    r.append(show, copy);
+    d.append(r);
+  }
+  return d;
+}
+
+function render() {
+  const q = $("q").value.toLowerCase();
+  const ul = $("list");
+  ul.replaceChildren();
+  for (const name of Object.keys(entries).sort()) {
+    if (q && !name.toLowerCase().includes(q)) continue;
+    const e = entries[name];
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.className = "name";
+    btn.textContent = name;
+    let detail = null;
+    btn.onclick = () => {
+      if (detail) { detail.remove(); detail = null; return; }
+      detail = document.createElement("div");
+      detail.className = "detail";
+      if (e.username) detail.append(field("User", e.username, false));
+      detail.append(field("Password", e.password, true));
+      if (e.url) detail.append(field("URL", e.url, false));
+      if (e.notes) detail.append(field("Notes", e.notes, false));
+      li.append(detail);
+    };
+    li.append(btn);
+    ul.append(li);
+  }
+}
+
+$("go").onclick = async () => {
+  const f = $("file").files[0];
+  const pw = $("pw").value;
+  if (!f || !pw) { setStatus("Choose the vault file and enter the master password.", true); return; }
+  $("go").disabled = true;
+  setStatus("Unlocking (key derivation takes a few seconds)…");
+  try {
+    const doc = JSON.parse(await f.text());
+    entries = await decryptVault(doc, pw);
+    $("pw").value = "";
+    $("unlock").hidden = true;
+    $("vault").hidden = false;
+    setStatus("");
+    render();
+    touch();
+  } catch (err) {
+    setStatus(err.message, true);
+  } finally {
+    $("go").disabled = false;
+  }
+};
+$("lock").onclick = () => { lock(); setStatus("Locked."); };
+$("q").oninput = () => { render(); touch(); };
+document.addEventListener("click", touch);
+document.addEventListener("visibilitychange", () => { if (document.hidden && entries) lock(); });
+</script>
+</body>
+</html>
