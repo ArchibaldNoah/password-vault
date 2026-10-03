@@ -9,6 +9,7 @@ import click
 
 from vault.clipboard import copy_with_autoclear
 from vault.crypto import DecryptionError
+from vault import throttle
 from vault.generator import generate
 from vault.store import (
     DEFAULT_VAULT_PATH,
@@ -27,13 +28,21 @@ def _prompt_master_password(confirm: bool = False) -> str:
 
 
 def _unlock(path: Path) -> Vault:
+    wait = throttle.remaining_delay(path)
+    if wait:
+        raise click.ClickException(
+            f"Too many failed attempts. Try again in {wait}s."
+        )
     password = _prompt_master_password()
     try:
-        return Vault.unlock(path, password)
+        vault = Vault.unlock(path, password)
     except VaultNotFoundError as exc:
         raise click.ClickException(f"{exc}. Run 'pwv init' first.")
     except DecryptionError as exc:
+        throttle.record_failure(path)
         raise click.ClickException(str(exc))
+    throttle.reset(path)
+    return vault
 
 
 def _get_vault(ctx: click.Context) -> Vault:

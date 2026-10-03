@@ -66,3 +66,18 @@ def test_commands_outside_shell_still_prompt(vault_path):
     result = run(vault_path, ["list"], "master-pw\n")
     assert result.exit_code == 0
     assert "github" in result.output
+
+
+def test_failed_unlocks_trigger_escalating_delay(vault_path):
+    for _ in range(2):  # free attempts
+        assert "Too many" not in run(vault_path, ["list"], "wrong\n").output
+    run(vault_path, ["list"], "wrong\n")  # 3rd failure starts the delay
+    result = run(vault_path, ["list"], "master-pw\n")
+    assert result.exit_code != 0
+    assert "Too many failed attempts" in result.output
+
+
+def test_successful_unlock_resets_failures(vault_path):
+    run(vault_path, ["list"], "wrong\n")
+    assert run(vault_path, ["list"], "master-pw\n").exit_code == 0
+    assert not vault_path.with_name(vault_path.name + ".attempts").exists()
