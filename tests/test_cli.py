@@ -62,6 +62,15 @@ def test_shell_exits_on_eof(vault_path):
     assert result.exit_code == 0
 
 
+def test_list_filters_by_substring(vault_path):
+    result = run(vault_path, ["list", "GIT"], "master-pw\n")
+    assert result.exit_code == 0
+    assert "github" in result.output
+    result = run(vault_path, ["list", "nomatch"], "master-pw\n")
+    assert "no entries matching" in result.output
+    assert "github" not in result.output
+
+
 def test_commands_outside_shell_still_prompt(vault_path):
     result = run(vault_path, ["list"], "master-pw\n")
     assert result.exit_code == 0

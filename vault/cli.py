@@ -143,14 +143,23 @@ def get(ctx: click.Context, name: str, show: bool) -> None:
 
 
 @main.command("list")
+@click.argument("pattern", required=False, default="")
 @click.pass_context
-def list_(ctx: click.Context) -> None:
-    """List entry names (no secrets)."""
+def list_(ctx: click.Context, pattern: str) -> None:
+    """List entry names (no secrets), optionally filtered by PATTERN.
+
+    PATTERN is a case-insensitive substring match on the entry name.
+    """
     vault = _get_vault(ctx)
     names = vault.list_names()
     if not names:
         click.echo("(empty vault)")
         return
+    if pattern:
+        names = [n for n in names if pattern.lower() in n.lower()]
+        if not names:
+            click.echo(f"(no entries matching {pattern!r})")
+            return
     for name in names:
         click.echo(name)
 
