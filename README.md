@@ -36,6 +36,30 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[clipboard]"
 ```
 
+### Windows
+
+Needs Python 3.10+ and Git. In PowerShell:
+
+```powershell
+git clone https://github.com/ArchibaldNoah/password-vault.git
+cd password-vault
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[clipboard]"
+pwv init
+```
+
+Or install straight from the repo with pipx (update with `pipx upgrade password-vault`):
+
+```powershell
+pipx install "password-vault[clipboard] @ git+https://github.com/ArchibaldNoah/password-vault.git"
+```
+
+The vault lives in `%USERPROFILE%\.password-vault\`. The `0700`/`0600`
+permissions only apply on POSIX; on Windows access is governed by your user
+profile's folder permissions. Everyone creates their own vault with
+`pwv init` - don't share one `vault.json`.
+
 ## Usage
 
 ```bash
