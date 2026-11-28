@@ -97,6 +97,27 @@ function touch() {
   if (entries) idleTimer = setTimeout(() => { lock(); setStatus("Locked after 60s idle."); }, IDLE_MS);
 }
 
+function legacyCopy(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  document.body.append(ta);
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { /* ignored */ }
+  ta.remove();
+  return ok;
+}
+
+async function copyText(text) {
+  if (window.isSecureContext && navigator.clipboard) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through */ }
+  }
+  return legacyCopy(text);
+}
+
 function field(label, value, secret) {
   const d = document.createElement("div");
   const l = document.createElement("strong");
@@ -116,8 +137,9 @@ function field(label, value, secret) {
     const copy = document.createElement("button");
     copy.textContent = "Copy";
     copy.onclick = async () => {
-      try { await navigator.clipboard.writeText(value); setStatus("Copied."); }
-      catch { setStatus("Copy blocked by browser; use Show.", true); }
+      // navigator.clipboard needs a secure context, which file:// pages lack.
+      if (await copyText(value)) setStatus("Copied.");
+      else setStatus("Copy blocked by browser; use Show.", true);
     };
     const r = document.createElement("div");
     r.className = "row";
