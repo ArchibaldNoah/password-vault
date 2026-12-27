@@ -1,0 +1,17 @@
+# Pinned versions, kept up to date by Dependabot.
+# Minimum supported versions are declared in pyproject.toml.
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.1.0
+cffi==2.1.1
+click==8.5.0
+colorama==0.4.6; sys_platform == "win32"
+cryptography==50.0.1
+pycparser==3.0
+pyperclip==1.11.0
+
+# tests
+iniconfig==2.3.0
+packaging==26.3
+pluggy==1.6.0
+Pygments==2.21.0
+pytest==9.1.1
