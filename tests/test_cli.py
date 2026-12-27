@@ -90,3 +90,27 @@ def test_successful_unlock_resets_failures(vault_path):
     run(vault_path, ["list"], "wrong\n")
     assert run(vault_path, ["list"], "master-pw\n").exit_code == 0
     assert not vault_path.with_name(vault_path.name + ".attempts").exists()
+
+
+def _make_vaults(directory, passwords):
+    for name, password in passwords.items():
+        Vault.create(directory / name, password, params=FAST_PARAMS)
+
+
+def test_passwd_all_changes_every_vault(tmp_path):
+    _make_vaults(tmp_path, {"a.json": "old-pw", "b.json": "old-pw"})
+    (tmp_path / "other.json").write_text("{}")
+    result = CliRunner().invoke(cli.main, ["passwd-all", str(tmp_path)], input="old-pw\nnew-pw\nnew-pw\n")
+    assert result.exit_code == 0, result.output
+    Vault.unlock(tmp_path / "a.json", "new-pw")
+    Vault.unlock(tmp_path / "b.json", "new-pw")
+    assert (tmp_path / "other.json").read_text() == "{}"
+
+
+def test_passwd_all_changes_nothing_if_one_fails(tmp_path):
+    _make_vaults(tmp_path, {"a.json": "old-pw", "b.json": "different"})
+    before = (tmp_path / "a.json").read_bytes()
+    result = CliRunner().invoke(cli.main, ["passwd-all", str(tmp_path)], input="old-pw\n")
+    assert result.exit_code != 0
+    assert "b.json" in result.output
+    assert (tmp_path / "a.json").read_bytes() == before

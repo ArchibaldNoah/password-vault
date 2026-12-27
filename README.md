@@ -73,6 +73,7 @@ pwv list                        # entry names only
 pwv rm github
 pwv shell                       # unlock once, run several commands, auto-locks after 60s idle
 pwv passwd                      # change master password, re-encrypts vault
+pwv passwd-all ~/vaults         # same, for every vault in a directory (shared password)
 pwv gen --length 32             # standalone password generator
 ```
 

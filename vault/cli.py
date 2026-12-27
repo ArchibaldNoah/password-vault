@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import select
 import shlex
 import sys
@@ -187,6 +188,61 @@ def passwd(ctx: click.Context) -> None:
     click.echo("Master password changed.")
 
 
+def _find_vaults(directory: Path) -> list[Path]:
+    """Vault files directly inside directory; other files are ignored."""
+    found = []
+    for path in sorted(directory.glob("*.json")):
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(doc, dict) and {"version", "kdf", "ciphertext"} <= doc.keys():
+            found.append(path)
+    return found
+
+
+@main.command("passwd-all")
+@click.argument("directory", type=click.Path(exists=True, file_okay=False, path_type=Path))
+def passwd_all(directory: Path) -> None:
+    """Change the master password of every vault in DIRECTORY.
+
+    All vaults must share the current password. If any of them cannot be
+    unlocked, none is changed.
+    """
+    paths = _find_vaults(directory)
+    if not paths:
+        raise click.ClickException(f"No vaults found in {directory}")
+    click.echo(f"Found {len(paths)} vault(s): " + ", ".join(p.name for p in paths))
+    for path in paths:
+        wait = throttle.remaining_delay(path)
+        if wait:
+            raise click.ClickException(f"{path.name}: too many failed attempts. Try again in {wait}s.")
+
+    password = click.prompt("Current master password", hide_input=True)
+    vaults, failed = [], []
+    for path in paths:
+        try:
+            vaults.append(Vault.unlock(path, password))
+        except DecryptionError as exc:
+            throttle.record_failure(path)
+            failed.append(f"{path.name}: {exc}")
+        else:
+            throttle.reset(path)
+    if failed:
+        raise click.ClickException("Nothing changed. Could not unlock:\n  " + "\n  ".join(failed))
+
+    new_password = click.prompt("New master password", hide_input=True, confirmation_prompt=True)
+    for done, vault in enumerate(vaults):
+        try:
+            vault.change_master_password(new_password)
+        except OSError as exc:
+            changed = ", ".join(v.path.name for v in vaults[:done]) or "none"
+            raise click.ClickException(
+                f"Failed on {vault.path.name}: {exc}. Already on the new password: {changed}."
+            )
+        click.echo(f"Changed {vault.path.name}")
+
+
 @main.command()
 @click.option("--length", default=20, show_default=True)
 @click.option("--no-symbols", is_flag=True, help="Exclude symbols.")
@@ -207,7 +263,7 @@ def gen(length: int, no_symbols: bool, no_digits: bool, avoid_ambiguous: bool, s
         click.echo("Copied to clipboard (clears in 20s).")
 
 
-SHELL_EXCLUDED = {"init", "shell"}
+SHELL_EXCLUDED = {"init", "shell", "passwd-all"}
 
 
 def _read_line(prompt: str, timeout: float) -> str | None:
